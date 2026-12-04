@@ -1,0 +1,47 @@
+FROM nvidia/cuda:12.6.1-cudnn-runtime-ubuntu24.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app \
+    PATH="/opt/venv/bin:${PATH}" \
+    HF_HOME=/root/.cache/huggingface \
+    PIPER_VOICE_DIR=/root/.cache/piper \
+    PUPPETEER_SKIP_DOWNLOAD=true \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        python3 \
+        python3-venv \
+        python3-pip \
+        ffmpeg \
+        libreoffice-impress \
+        fonts-crosextra-carlito \
+        fonts-liberation \
+        graphviz \
+        nodejs \
+        npm \
+        ca-certificates \
+        curl \
+        libgomp1 \
+        libglib2.0-0 \
+    && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
+    && apt-get install -y --no-install-recommends /tmp/chrome.deb \
+    && rm /tmp/chrome.deb \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g @mermaid-js/mermaid-cli@10.9.1 \
+    && python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --upgrade pip
+
+COPY requirements.api.txt requirements.worker.txt ./
+RUN /opt/venv/bin/pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cu126 \
+    && /opt/venv/bin/pip install --no-cache-dir -r requirements.worker.txt
+
+COPY shared shared
+COPY pipeline pipeline
+
+CMD ["python", "-m", "pipeline.orchestrator"]

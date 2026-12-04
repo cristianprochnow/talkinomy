@@ -1,0 +1,142 @@
+name: talkinomy
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: "30s"
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        limits:
+          memory: 12G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WORKSPACE_DIR: /workspace
+      LLM_BASE_URL: http://ollama:11434/v1
+      OLLAMA_BASE_URL: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:14b}
+      VLM_MODEL: ${VLM_MODEL:-qwen2.5vl:7b}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-900}
+      WHISPER_MODEL: ${WHISPER_MODEL:-mobiuslabsgmbh/faster-whisper-large-v3-turbo}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8_float16}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cuda}
+      TTS_ENGINE: piper
+      PIPER_VOICE_PT_BR: ${PIPER_VOICE_PT_BR:-pt_BR-faber-medium}
+      PIPER_VOICE_EN_US: ${PIPER_VOICE_EN_US:-en_US-lessac-medium}
+      PIPER_VOICE_DIR: /root/.cache/piper
+      IMAGE_MODEL: ${IMAGE_MODEL:-stabilityai/sdxl-turbo}
+      IMAGE_ENABLED: ${IMAGE_ENABLED:-true}
+      SLIDE_THEME: ${SLIDE_THEME:-light_academic}
+      SLIDES_PER_HOUR: ${SLIDES_PER_HOUR:-10}
+      CHUNK_MINUTES: ${CHUNK_MINUTES:-20}
+      CHUNK_MAX_TOKENS: ${CHUNK_MAX_TOKENS:-8000}
+      SCENE_THRESHOLD: ${SCENE_THRESHOLD:-0.3}
+      MAX_SLIDE_FRAMES: ${MAX_SLIDE_FRAMES:-400}
+      HASH_DISTANCE: ${HASH_DISTANCE:-6}
+      PIPELINE_MODE: ${PIPELINE_MODE:-real}
+      DEPARTMENT_RETRIES: ${DEPARTMENT_RETRIES:-2}
+      HF_HOME: /root/.cache/huggingface
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      - ./data:/workspace
+      - ai_models_cache:/root/.cache
+    shm_size: 1gb
+    stop_grace_period: 2m
+    depends_on:
+      ollama:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 12G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WORKSPACE_DIR: /workspace
+      OLLAMA_BASE_URL: http://ollama:11434
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:14b}
+      VLM_MODEL: ${VLM_MODEL:-qwen2.5vl:7b}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-900}
+      PIPELINE_MODE: ${PIPELINE_MODE:-real}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10737418240}
+    volumes:
+      - ./data:/workspace
+    depends_on:
+      ollama:
+        condition: service_started
+    expose:
+      - "8000"
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  ollama_models:
+  ai_models_cache:
